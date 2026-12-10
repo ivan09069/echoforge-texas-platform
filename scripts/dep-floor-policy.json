@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "lockfiles": [
+    {
+      "path": "package-lock.json",
+      "required": [
+        "ws"
+      ]
+    },
+    {
+      "path": "contracts/package-lock.json",
+      "required": [
+        "ws"
+      ]
+    }
+  ],
+  "floors": {
+    "ws": {
+      "7": "7.5.14",
+      "8": "8.23.1"
+    }
+  },
+  "banned": [
+    "node-fetch"
+  ]
+}
