@@ -2,7 +2,7 @@ name: Security regression
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ['**']
 permissions:
   contents: read
 jobs:
@@ -13,11 +13,19 @@ jobs:
         working-directory: contracts
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - name: Enforce dependency lockfile policy
+        run: node scripts/dep-floor-gate.cjs
+        working-directory: .
       - name: Enforce WebSocket lockfile floors
         run: node scripts/ws-floor-gate.cjs
+        working-directory: .
+      - name: Test dependency and Snyk gates
+        run: node --test scripts/dep-floor-gate.test.cjs scripts/snyk-ci-gate.test.cjs
         working-directory: .
       - run: npm ci --ignore-scripts
       - run: npm run compile
@@ -27,12 +35,86 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - name: Enforce dependency lockfile policy
+        run: node scripts/dep-floor-gate.cjs
+        working-directory: .
       - name: Enforce WebSocket lockfile floors
         run: node scripts/ws-floor-gate.cjs
         working-directory: .
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm audit --audit-level=high
+  snyk-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Reject untrusted events without accessing secrets
+        if: github.repository != 'ivan09069/echoforge-texas-platform' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::Authenticated Snyk scan requires a maintainer-controlled same-repository branch. Fork code receives no Snyk credentials."
+          exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Enforce dependency lockfile policy
+        run: node scripts/dep-floor-gate.cjs
+      - name: Reject high-confidence secrets before scan
+        run: python3 scripts/secret_guard.py
+      - name: Require Snyk credential on trusted events
+        if: success() && github.repository == 'ivan09069/echoforge-texas-platform' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          if [ -z "$SNYK_TOKEN" ]; then
+            echo "::error::SNYK_TOKEN is required for authenticated Snyk scanning."
+            exit 1
+          fi
+      - name: Install pinned and integrity-checked Snyk CLI
+        run: bash scripts/install-snyk-ci.sh
+      - name: Authenticated full-tree Snyk gate
+        if: success() && github.repository == 'ivan09069/echoforge-texas-platform' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          export XDG_CONFIG_HOME="$(mktemp -d "$RUNNER_TEMP/jit-snyk-config.XXXXXX")"
+          trap 'rm -rf -- "$XDG_CONFIG_HOME"' EXIT
+          node scripts/snyk-ci-gate.cjs test
+  snyk-monitor:
+    if: github.repository == 'ivan09069/echoforge-texas-platform' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [security, frontend, snyk-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: echo-snyk-main-monitor
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Enforce dependency lockfile policy
+        run: node scripts/dep-floor-gate.cjs
+      - name: Install pinned and integrity-checked Snyk CLI
+        run: bash scripts/install-snyk-ci.sh
+      - name: Confirm current main and publish verified monitoring snapshots
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          remote_sha="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          test "$remote_sha" = "$GITHUB_SHA"
+          export XDG_CONFIG_HOME="$(mktemp -d "$RUNNER_TEMP/jit-snyk-config.XXXXXX")"
+          trap 'rm -rf -- "$XDG_CONFIG_HOME"' EXIT
+          node scripts/snyk-ci-gate.cjs monitor
