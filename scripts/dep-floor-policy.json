@@ -21,6 +21,7 @@
     }
   },
   "banned": [
-    "node-fetch"
+    "node-fetch",
+    "flat"
   ]
 }

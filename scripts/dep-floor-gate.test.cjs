@@ -26,4 +26,4 @@ test('malformed policy fails',()=>fails(evaluate({},()=>good()),'INVALID_POLICY_
 test('invalid major floor fails',()=>{const p=clone(original);p.floors.ws['8']='7.5.14';fails(run(()=>{},p),'INVALID_MAJOR_FLOOR')});
 test('path traversal fails',()=>{const p=clone(original);p.lockfiles[0].path='../package-lock.json';fails(run(()=>{},p),'INVALID_LOCKFILE_RULE')});
 test('picomatch extensibility',()=>{const p=clone(original);p.floors.picomatch={'2':'2.3.2','4':'4.0.7'};fails(run(a=>{a.packages['node_modules/picomatch']={version:'2.3.1'}},p),'BELOW_FLOOR')});
-test('flat ban extensibility',()=>{const p=clone(original);p.banned.push('flat');fails(run(a=>{a.packages['node_modules/flat']={version:'5.0.2'}},p),'BANNED_PACKAGE')});
+test('flat ban extensibility',()=>{const p=clone(original);if(!p.banned.includes('flat'))p.banned.push('flat');fails(run(a=>{a.packages['node_modules/flat']={version:'5.0.2'}},p),'BANNED_PACKAGE')});
